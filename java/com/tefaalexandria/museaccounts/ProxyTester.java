@@ -32,6 +32,30 @@ public final class ProxyTester {
     private ProxyTester() {
     }
 
+    /** اختبار من غير بروكسي خالص — بيوريك إن نت التليفون نفسه شغال. */
+    public static void runDirect(final Cb cb) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                cb.done(testDirect());
+            }
+        }).start();
+    }
+
+    static String testDirect() {
+        String firstError = null;
+        for (String url : ENDPOINTS) {
+            String[] r = attempt(Proxy.NO_PROXY, url, null, null);
+            if (r[0] == null) {
+                return "النت شغال من غير بروكسي · " + r[1];
+            }
+            if (firstError == null) {
+                firstError = r[0];
+            }
+        }
+        return "النت مش شغال من غير بروكسي: " + (firstError == null ? "مفيش رد" : firstError);
+    }
+
     public static void run(final String hostPort, final String user, final String pass, final Cb cb) {
         new Thread(new Runnable() {
             @Override
@@ -49,13 +73,8 @@ public final class ProxyTester {
             return "العنوان غلط — اكتبه بالشكل host:port";
         }
         String firstError = null;
-        String[] endpoints = {
-                "https://ipinfo.io/json",
-                "https://api.ipify.org?format=json",
-                "https://ifconfig.me/all.json"
-        };
-        for (String url : endpoints) {
-            String[] r = attempt(host, port, user, pass, url);
+        for (String url : ENDPOINTS) {
+            String[] r = attempt(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port)), url, user, pass);
             if (r[0] == null) {
                 return r[1];
             }
@@ -66,8 +85,14 @@ public final class ProxyTester {
         return firstError == null ? "البروكسي مش شغال" : firstError;
     }
 
+    private static final String[] ENDPOINTS = {
+            "https://ipinfo.io/json",
+            "https://api.ipify.org?format=json",
+            "https://ifconfig.me/all.json"
+    };
+
     /** بيرجع {null, سطر النتيجة} لو نجح، أو {سبب الفشل, null} لو فشل. */
-    private static String[] attempt(String host, int port, String user, String pass, String urlStr) {
+    private static String[] attempt(Proxy proxy, String urlStr, String user, String pass) {
         long t0 = System.currentTimeMillis();
         HttpURLConnection conn = null;
         try {
@@ -84,7 +109,6 @@ public final class ProxyTester {
                     }
                 });
             }
-            Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
             conn = (HttpURLConnection) new URL(urlStr).openConnection(proxy);
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(12000);
@@ -117,7 +141,7 @@ public final class ProxyTester {
             return new String[]{"فشل الاسم — مش عارف يوصل لعنوان البروكسي", null};
         } catch (SocketTimeoutException e) {
             Log.w(TAG, "Timeout " + urlStr + " " + e.getMessage(), e);
-            return new String[]{"مهلة — البروكسي مش بيرد", null};
+            return new String[]{"مهلة — مفيش رد من البروكسي. جرّب شبكة تانية، أو بورت 8080/443، أو بروكسي بيسأل على يوزر وباسورد", null};
         } catch (ConnectException e) {
             Log.w(TAG, "Connect " + urlStr + " " + e.getMessage(), e);
             return new String[]{"اتصال مرفوض — مفيش رد من البروكسي", null};
