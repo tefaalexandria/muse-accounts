@@ -35,6 +35,8 @@ public class AccountActivity extends Activity {
     private TextView title;
     private TextView proxyChip;
     private boolean bootstrapping;
+    private TextView proxyLine;
+    private String proxyError;
     private final Set<String> origins = new LinkedHashSet<>();
 
     @Override
@@ -47,9 +49,11 @@ public class AccountActivity extends Activity {
         }
         setContentView(build());
         bind();
-        Session.activate(this, account, new Runnable() {
+        Session.activate(this, account, new ProxyManager.Cb() {
             @Override
-            public void run() {
+            public void done(String error) {
+                proxyError = error;
+                showProxyState();
                 open();
             }
         });
@@ -75,9 +79,11 @@ public class AccountActivity extends Activity {
                 account = next;
                 origins.clear();
                 bind();
-                Session.activate(AccountActivity.this, next, new Runnable() {
+                Session.activate(AccountActivity.this, next, new ProxyManager.Cb() {
                     @Override
-                    public void run() {
+                    public void done(String error) {
+                        proxyError = error;
+                        showProxyState();
                         open();
                     }
                 });
@@ -155,6 +161,11 @@ public class AccountActivity extends Activity {
             }
         });
         header.addView(usageLine);
+
+        proxyLine = Ui.text(this, "", 12, 0xFFDCE6F0, false);
+        proxyLine.setPadding(Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 6), 0);
+        proxyLine.setVisibility(View.GONE);
+        header.addView(proxyLine);
         root.addView(header);
 
         web = new WebView(this);
@@ -199,6 +210,7 @@ public class AccountActivity extends Activity {
                 Session.saveCookies(AccountActivity.this, account, origins);
                 Session.captureStorage(AccountActivity.this, account, v);
                 readUsage();
+                checkExitIp();
             }
 
             @Override
@@ -238,6 +250,54 @@ public class AccountActivity extends Activity {
             proxyChip.setVisibility(account.hasProxy() ? View.VISIBLE : View.GONE);
         }
         showUsage(savedResult());
+        showProxyState();
+    }
+
+    private void showProxyState() {
+        if (proxyLine == null) {
+            return;
+        }
+        if (!account.hasProxy()) {
+            proxyLine.setVisibility(View.GONE);
+            return;
+        }
+        proxyLine.setVisibility(View.VISIBLE);
+        if (proxyError != null) {
+            proxyLine.setText("بروكسي: " + proxyError);
+            proxyLine.setTextColor(0xFFFFB4A9);
+        } else {
+            proxyLine.setText("بروكسي: " + account.proxyHost.trim());
+            proxyLine.setTextColor(0xFFDCE6F0);
+        }
+    }
+
+    private void checkExitIp() {
+        if (!account.hasProxy()) {
+            return;
+        }
+        web.evaluateJavascript(
+                "(function(){return (async function(){try{var r=await fetch('https://ipinfo.io/json',{cache:'no-store'});"
+                        + "var j=await r.json();return JSON.stringify({ip:j.ip,country:j.country});}"
+                        + "catch(e){return JSON.stringify({err:String(e)});}})();})()",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String v) {
+                        String json = Session.unquote(v);
+                        try {
+                            org.json.JSONObject o = new org.json.JSONObject(json);
+                            String ip = o.optString("ip", "");
+                            if (!ip.isEmpty()) {
+                                proxyLine.setText("بروكسي · IP " + ip);
+                                proxyLine.setTextColor(0xFFDCE6F0);
+                                return;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        if (proxyError == null) {
+                            proxyLine.setText("بروكسي · مش قادر أتأكد من الـIP");
+                        }
+                    }
+                });
     }
 
     private UsageReader.Result savedResult() {
@@ -252,6 +312,15 @@ public class AccountActivity extends Activity {
         if (Session.hasStorage(account)) {
             bootstrapping = true;
             web.loadUrl(BOOT);
+            web.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (bootstrapping) {
+                        bootstrapping = false;
+                        web.loadUrl(HOME);
+                    }
+                }
+            }, 6000);
         } else {
             web.loadUrl(HOME);
         }
@@ -349,11 +418,6 @@ public class AccountActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        Session.clearProxy(this, new Runnable() {
-            @Override
-            public void run() {
-            }
-        });
         if (web != null) {
             web.stopLoading();
             web.destroy();
