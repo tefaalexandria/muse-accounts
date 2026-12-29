@@ -42,5 +42,5 @@
 
 ## التحميل
 
-- أحدث نسخة: https://github.com/tefaalexandria/muse-accounts/releases/latest/download/muse-accounts.apk
+- أحدث نسخة: https://github.com/tefaalexandria/muse-accounts/releases/download/v1.0.0/muse-accounts.3.apk
 - كل الإصدارات: https://github.com/tefaalexandria/muse-accounts/releases
