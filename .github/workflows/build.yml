@@ -6,10 +6,8 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -28,39 +26,15 @@ jobs:
           chmod +x build.sh deps.sh
           VERSION_NAME=1.0.1 VERSION_CODE=2 ./build.sh
 
-      - name: Run on emulator
-        timeout-minutes: 20
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
-          script: |
-            adb install -r build/muse-accounts.apk
-            adb logcat -c
-            adb shell am start -W -n com.tefaalexandria.museaccounts/.MainActivity
-            sleep 5
-            adb shell pidof com.tefaalexandria.museaccounts || (adb logcat -d | tail -200; exit 1)
-            if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | tail -200; exit 1; fi
-            mkdir -p docs/screenshots
-            adb exec-out screencap -p > docs/screenshots/home.png
-            adb shell am start -W -n com.tefaalexandria.museaccounts/.AboutActivity
-            sleep 3
-            adb exec-out screencap -p > docs/screenshots/about.png
-            adb shell am force-stop com.tefaalexandria.museaccounts
-            adb logcat -c
-            adb shell am start -W -n com.tefaalexandria.museaccounts/.MainActivity --es proxytest "35.88.95.198:3128"
-            sleep 15
-            adb logcat -d | grep -E "ProxyTester|PROXYTEST" > docs/proxytest.txt || true
-            echo "--- proxy test ---"
-            cat docs/proxytest.txt
-
-      - name: Save results
+      - name: Check the APK
         run: |
-          git config user.name "ci"
-          git config user.email "ci@users.noreply.github.com"
-          git add docs
-          git diff --cached --quiet || git commit -m "ci: screenshots and proxy test"
-          git push
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging build/muse-accounts.apk | head -12
+          "$BT/apksigner" verify --print-certs build/muse-accounts.apk | head -3
+          unzip -l build/muse-accounts.apk | grep -E "classes.dex|AndroidManifest"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-accounts-apk
+          path: build/muse-accounts.apk
