@@ -9,9 +9,28 @@ import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** بيوجّه الـWebView على بروكسي الحساب، أو بيرجّعه عادي لو مفيش بروكسي. */
+/**
+ * بيوجّه الـWebView على بروكسي الحساب.
+ * ملاحظة مهمة: ProxyController بيسري على العملية كلها، والتطبيق بيستخدم WebView واحد بس
+ * في نفس الوقت (شاشة الحساب)، فالتوجيه بيتظبط قبل كل فتح حساب وبيتمسح لو الحساب مالوش بروكسي.
+ * عشان كده مفيش مسح عند الخروج: الترتيب المضمون إن آخر طلب هو اللي بيسري.
+ */
 public final class ProxyManager {
+
+    public interface Cb {
+        void done(String error);
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final AtomicInteger LATEST = new AtomicInteger(0);
+    private static final Executor MAIN_EXEC = new Executor() {
+        @Override
+        public void execute(Runnable r) {
+            MAIN.post(r);
+        }
+    };
 
     private ProxyManager() {
     }
@@ -39,6 +58,29 @@ public final class ProxyManager {
         }
     }
 
+    /** "host:port" أو "http://host:port" أو "socks5://host:port" -> نص فيه السكيم صريح. */
+    public static String ruleUrl(String hostPort) {
+        String s = hostPort == null ? "" : hostPort.trim();
+        String scheme = "http";
+        int idx = s.indexOf("://");
+        if (idx > 0) {
+            String sc = s.substring(0, idx).toLowerCase();
+            if (sc.equals("socks") || sc.equals("socks5")) {
+                scheme = "socks5";
+            } else if (sc.equals("https")) {
+                scheme = "https";
+            } else {
+                scheme = "http";
+            }
+            s = s.substring(idx + 3);
+        }
+        int slash = s.indexOf('/');
+        if (slash >= 0) {
+            s = s.substring(0, slash);
+        }
+        return scheme + "://" + s.trim();
+    }
+
     private static String strip(String hostPort) {
         if (hostPort == null) {
             return "";
@@ -55,42 +97,48 @@ public final class ProxyManager {
         return s;
     }
 
-    public static void applyOrClear(Context c, Account a, final Runnable then) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            then.run();
+    public static void apply(final Context c, final Account a, final Cb cb) {
+        final int gen = LATEST.incrementAndGet();
+        final boolean wanted = a != null && a.hasProxy();
+        final String h = wanted ? host(a.proxyHost) : "";
+        final int p = wanted ? port(a.proxyHost) : -1;
+
+        if (wanted && (h.isEmpty() || p <= 0)) {
+            cb.done("عنوان البروكسي ناقص — اكتبه host:port");
             return;
         }
-        final Executor ex = new Executor() {
-            @Override
-            public void execute(Runnable r) {
-                new Handler(Looper.getMainLooper()).post(r);
-            }
-        };
-        try {
-            ProxyController pc = ProxyController.getInstance();
-            String h = host(a.proxyHost);
-            int p = port(a.proxyHost);
-            if (a.hasProxy() && !h.isEmpty() && p > 0) {
-                ProxyConfig cfg = new ProxyConfig.Builder()
-                        .addProxyRule(h + ":" + p)
-                        .addBypassRule("<local>")
-                        .build();
-                pc.setProxyOverride(cfg, ex, new Runnable() {
-                    @Override
-                    public void run() {
-                        then.run();
-                    }
-                });
-            } else {
-                pc.clearProxyOverride(ex, new Runnable() {
-                    @Override
-                    public void run() {
-                        then.run();
-                    }
-                });
-            }
-        } catch (Throwable t) {
-            then.run();
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            cb.done(wanted ? "البروكسي مش مدعوم على الجهاز ده" : null);
+            return;
         }
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ProxyController pc = ProxyController.getInstance();
+                    Runnable done = new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == LATEST.get()) {
+                                cb.done(null);
+                            }
+                        }
+                    };
+                    if (wanted) {
+                        ProxyConfig cfg = new ProxyConfig.Builder()
+                                .addProxyRule(ruleUrl(a.proxyHost))
+                                .addBypassRule("<local>")
+                                .build();
+                        pc.setProxyOverride(cfg, MAIN_EXEC, done);
+                    } else {
+                        pc.clearProxyOverride(MAIN_EXEC, done);
+                    }
+                } catch (Throwable t) {
+                    if (gen == LATEST.get()) {
+                        cb.done(wanted ? "البروكسي مش اتطبّق" : null);
+                    }
+                }
+            }
+        });
     }
 }
