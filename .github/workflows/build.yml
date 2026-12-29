@@ -1,0 +1,57 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK (test key)
+        run: |
+          mkdir -p keys
+          keytool -genkeypair -keystore keys/muse-accounts.jks -alias muse-accounts \
+            -keyalg RSA -keysize 2048 -validity 3650 -storetype PKCS12 \
+            -storepass citestpass -keypass citestpass -dname "CN=CI Test"
+          printf '%s' citestpass > keys/store.pass
+          chmod +x build.sh deps.sh
+          ./build.sh
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r build/muse-accounts.apk
+            adb shell am start -W -n com.tefaalexandria.museaccounts/.MainActivity
+            sleep 5
+            adb shell pidof com.tefaalexandria.museaccounts || (adb logcat -d | tail -200; exit 1)
+            if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | tail -200; exit 1; fi
+            mkdir -p docs/screenshots
+            adb exec-out screencap -p > docs/screenshots/home.png
+            adb shell am start -W -n com.tefaalexandria.museaccounts/.AboutActivity
+            sleep 3
+            adb exec-out screencap -p > docs/screenshots/about.png
+            adb logcat -d | grep -c "FATAL EXCEPTION" || true
+
+      - name: Save screenshots
+        run: |
+          git config user.name "ci"
+          git config user.email "ci@users.noreply.github.com"
+          git add docs/screenshots
+          git diff --cached --quiet || git commit -m "screenshots from emulator"
+          git push
