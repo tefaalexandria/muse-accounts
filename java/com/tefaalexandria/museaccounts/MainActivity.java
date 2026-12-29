@@ -387,22 +387,50 @@ public class MainActivity extends Activity {
         box.addView(name);
 
         box.addView(label("البروكسي — اختياري (host:port)"));
-        LinearLayout proxyRow = Ui.row(this);
         final EditText proxy = field("مثال: 41.0.0.1:8080", isNew ? "" : acc.proxyHost, false);
-        proxyRow.addView(proxy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView test = Ui.text(this, "جرّب", 14, Ui.NAVY, true);
+        box.addView(proxy);
+
+        LinearLayout testRow = Ui.row(this);
+        testRow.setPadding(0, Ui.dp(this, 8), 0, 0);
+
+        final TextView test = Ui.text(this, "جرّب البروكسي", 13, Ui.NAVY, true);
         test.setGravity(Gravity.CENTER);
         test.setBackground(Ui.outline(0xFFFFFFFF, Ui.NAVY, 12, this));
-        test.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.leftMargin = Ui.dp(this, 8);
-        proxyRow.addView(test, tlp);
-        box.addView(proxyRow);
+        test.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        testRow.addView(test, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView direct = Ui.text(this, "جرّب النت", 13, Ui.NAVY, true);
+        direct.setGravity(Gravity.CENTER);
+        direct.setBackground(Ui.outline(0xFFFFFFFF, Ui.NAVY, 12, this));
+        direct.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        dlp.leftMargin = Ui.dp(this, 8);
+        testRow.addView(direct, dlp);
+        box.addView(testRow);
 
         final TextView testResult = Ui.text(this, "", 12, Ui.MUTED, false);
-        testResult.setPadding(0, Ui.dp(this, 6), 0, 0);
+        testResult.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(testResult);
+
+        direct.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                testResult.setTextColor(Ui.MUTED);
+                testResult.setText("بنجرب النت من غير بروكسي…");
+                ProxyTester.runDirect(new ProxyTester.Cb() {
+                    @Override
+                    public void done(final String line) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                testResult.setText(line);
+                                testResult.setTextColor(line.startsWith("النت شغال") ? Ui.GREEN : Ui.RED);
+                            }
+                        });
+                    }
+                });
+            }
+        });
 
         box.addView(label("اسم المستخدم للبروكسي — اختياري"));
         final EditText user = field("", isNew ? "" : acc.proxyUser, false);
@@ -416,7 +444,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 testResult.setTextColor(Ui.MUTED);
-                testResult.setText("بنجرب…");
+                testResult.setText("بنجرب البروكسي…");
                 ProxyTester.run(proxy.getText().toString(), user.getText().toString(),
                         pass.getText().toString(), new ProxyTester.Cb() {
                             @Override
