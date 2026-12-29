@@ -34,6 +34,15 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(build());
+        String pt = getIntent() == null ? null : getIntent().getStringExtra("proxytest");
+        if (pt != null) {
+            ProxyTester.run(pt, "", "", new ProxyTester.Cb() {
+                @Override
+                public void done(String line) {
+                    android.util.Log.i("PROXYTEST", "result: " + line);
+                }
+            });
+        }
         Updater.check(this, new Updater.Cb() {
             @Override
             public void onResult(final Updater.Release rel, String error) {
