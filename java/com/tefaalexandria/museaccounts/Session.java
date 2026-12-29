@@ -49,7 +49,7 @@ public final class Session {
         return v;
     }
 
-    public static void activate(final Context c, final Account a, final Runnable then) {
+    public static void activate(final Context c, final Account a, final ProxyManager.Cb then) {
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.removeAllCookies(null);
@@ -68,11 +68,7 @@ public final class Session {
         }
         cm.flush();
         prefs(c).edit().putLong(KEY_ACTIVE, a.id).apply();
-        ProxyManager.applyOrClear(c, a, then);
-    }
-
-    public static void clearProxy(Context c, Runnable then) {
-        ProxyManager.applyOrClear(c, new Account(), then);
+        ProxyManager.apply(c, a, then);
     }
 
     public static void saveCookies(Context c, Account a, Set<String> origins) {
