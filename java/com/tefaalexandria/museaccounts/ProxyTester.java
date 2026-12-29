@@ -48,6 +48,26 @@ public final class ProxyTester {
         if (host.isEmpty() || port <= 0) {
             return "العنوان غلط — اكتبه بالشكل host:port";
         }
+        String firstError = null;
+        String[] endpoints = {
+                "https://ipinfo.io/json",
+                "https://api.ipify.org?format=json",
+                "https://ifconfig.me/all.json"
+        };
+        for (String url : endpoints) {
+            String[] r = attempt(host, port, user, pass, url);
+            if (r[0] == null) {
+                return r[1];
+            }
+            if (firstError == null) {
+                firstError = r[0];
+            }
+        }
+        return firstError == null ? "البروكسي مش شغال" : firstError;
+    }
+
+    /** بيرجع {null, سطر النتيجة} لو نجح، أو {سبب الفشل, null} لو فشل. */
+    private static String[] attempt(String host, int port, String user, String pass, String urlStr) {
         long t0 = System.currentTimeMillis();
         HttpURLConnection conn = null;
         try {
@@ -65,64 +85,86 @@ public final class ProxyTester {
                 });
             }
             Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
-            URL url = new URL("https://ipinfo.io/json");
-            conn = (HttpURLConnection) url.openConnection(proxy);
+            conn = (HttpURLConnection) new URL(urlStr).openConnection(proxy);
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(12000);
+            conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "MuseAccounts");
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();
             long ms = System.currentTimeMillis() - t0;
             if (code == 407) {
-                return "البروكسي رفض اسم المستخدم أو كلمة السر";
+                return new String[]{"البروكسي رفض اسم المستخدم أو كلمة السر", null};
             }
             if (code != 200) {
-                return "البروكسي رد بكود " + code;
+                return new String[]{"البروكسي رد بكود " + code, null};
             }
             JSONObject o = new JSONObject(read(conn.getInputStream()));
             String ip = o.optString("ip", "");
+            if (ip.isEmpty()) {
+                ip = o.optString("ip_addr", "");
+            }
             String cc = o.optString("country", "");
             if (ip.isEmpty()) {
-                return "البروكسي شغال بس الرد مش مفهوم";
+                return new String[]{"البروكسي شغال بس الرد مش مفهوم", null};
             }
             String country = countryName(cc);
             String secs = String.format(Locale.US, "%.1f", ms / 1000.0);
-            return "IP: " + ip + " · " + country + " · " + secs + " ثانية";
+            String line = "IP: " + ip + " · " + (country.isEmpty() ? "البلد مش معروف" : country) + " · " + secs + " ثانية";
+            return new String[]{null, line};
         } catch (UnknownHostException e) {
-            Log.w(TAG, "UnknownHost " + e.getMessage(), e);
-            return "فشل الاسم — مش عارف يوصل لعنوان البروكسي";
+            Log.w(TAG, "UnknownHost " + urlStr + " " + e.getMessage(), e);
+            return new String[]{"فشل الاسم — مش عارف يوصل لعنوان البروكسي", null};
         } catch (SocketTimeoutException e) {
-            Log.w(TAG, "Timeout " + e.getMessage(), e);
-            return "مهلة — البروكسي مش بيرد";
+            Log.w(TAG, "Timeout " + urlStr + " " + e.getMessage(), e);
+            return new String[]{"مهلة — البروكسي مش بيرد", null};
         } catch (ConnectException e) {
-            Log.w(TAG, "Connect " + e.getMessage(), e);
-            return "اتصال مرفوض — مفيش رد من البروكسي";
+            Log.w(TAG, "Connect " + urlStr + " " + e.getMessage(), e);
+            return new String[]{"اتصال مرفوض — مفيش رد من البروكسي", null};
         } catch (SSLException e) {
-            Log.w(TAG, "SSL " + e.getMessage(), e);
-            return "الشهادة مرفوضة — البروكسي بيعترض الاتصال";
+            Log.w(TAG, "SSL " + urlStr + " " + e.getMessage(), e);
+            return new String[]{"الشهادة مرفوضة — البروكسي بيعترض الاتصال", null};
         } catch (java.io.IOException e) {
             String m = e.getMessage() == null ? "" : e.getMessage();
-            Log.w(TAG, "IO " + e.getClass().getName() + ": " + m, e);
+            Log.w(TAG, "IO " + urlStr + " " + e.getClass().getName() + ": " + m, e);
             String low = m.toLowerCase();
-            if (low.contains("unable to tunnel") || m.contains("407") || low.contains("forbidden")) {
-                return "البروكسي رفض الاتصال";
+            if (low.contains("unable to tunnel") || m.contains("407") || low.contains("forbidden")
+                    || low.contains("bad gateway") || low.contains("blocked")) {
+                return new String[]{"البروكسي رفض الاتصال (" + detail(e) + ")", null};
             }
             if (low.contains("cleartext")) {
-                return "الاتصال اتقفل — النظام مانع cleartext";
+                return new String[]{"الاتصال اتقفل — النظام مانع cleartext", null};
             }
-            if (low.contains("unexpected end of stream") || low.contains("connection reset")) {
-                return "البروكسي قطع الاتصال";
+            if (low.contains("unexpected end of stream") || low.contains("connection reset")
+                    || low.contains("eof")) {
+                return new String[]{"البروكسي قطع الاتصال (" + detail(e) + ")", null};
             }
-            return "مشكلة في الاتصال (" + shortName(e) + ")";
+            return new String[]{"مشكلة في الاتصال (" + detail(e) + ")", null};
         } catch (Throwable t) {
-            Log.w(TAG, "Throwable " + t.getClass().getName() + ": " + t.getMessage(), t);
-            return "مشكلة في الاختبار (" + shortName(t) + ")";
+            Log.w(TAG, "Throwable " + urlStr + " " + t.getClass().getName() + ": " + t.getMessage(), t);
+            return new String[]{"مشكلة في الاختبار (" + detail(t) + ")", null};
         } finally {
             if (conn != null) {
                 conn.disconnect();
             }
             Authenticator.setDefault(null);
         }
+    }
+
+    static String detail(Throwable t) {
+        String n = shortName(t);
+        String m = t.getMessage();
+        if (m == null) {
+            return n;
+        }
+        m = m.replace('\n', ' ').replace('\r', ' ').trim();
+        if (m.isEmpty()) {
+            return n;
+        }
+        if (m.length() > 60) {
+            m = m.substring(0, 60);
+        }
+        return n + ": " + m;
     }
 
     static String shortName(Throwable t) {
