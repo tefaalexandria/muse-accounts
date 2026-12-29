@@ -1,0 +1,5 @@
+build/
+libs/
+keys/
+*.iml
+local.properties
