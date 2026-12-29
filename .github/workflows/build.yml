@@ -29,12 +29,14 @@ jobs:
           VERSION_NAME=1.0.1 VERSION_CODE=2 ./build.sh
 
       - name: Run on emulator
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
           disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
           script: |
             adb install -r build/muse-accounts.apk
             adb logcat -c
